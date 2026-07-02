@@ -1,0 +1,93 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: notification-api
+
+  # ─────────────────────────────────────────
+  # DATABASE — MySQL connection
+  # ─────────────────────────────────────────
+  # These values match what we'll define in docker-compose.yml
+  # In production, these would come from environment variables / secrets manager
+  datasource:
+    url: jdbc:mysql://localhost:3306/notification_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true
+    username: notification_user
+    password: notification_pass
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+  jpa:
+    hibernate:
+      # "update" → Hibernate modifies existing tables to match your entities
+      # Options: create | create-drop | validate | update | none
+      # For dev: "update" is fine. For prod: use Flyway/Liquibase migrations instead.
+      ddl-auto: update
+    show-sql: true   # Logs every SQL query — useful for learning, disable in prod
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQL8Dialect
+        format_sql: true
+
+  # ─────────────────────────────────────────
+  # KAFKA — Producer configuration
+  # ─────────────────────────────────────────
+  kafka:
+    bootstrap-servers: localhost:9092  # Kafka broker address (docker container)
+
+    producer:
+      # Key serializer: notification ID (String) → bytes
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      # Value serializer: NotificationEvent (Java object) → JSON bytes
+      # JsonSerializer converts your Java object to JSON before sending to Kafka
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+
+      # Durability settings (important for interviews!)
+      # acks=all → producer waits for ALL in-sync replicas to acknowledge
+      # This prevents message loss if a broker crashes right after receiving the message
+      acks: all
+      # Retry sending if it fails (network blip, broker restart, etc.)
+      retries: 3
+      properties:
+        # Kafka will buffer messages and send them together for efficiency
+        # linger.ms=0 means send immediately (good for low-latency notifications)
+        linger.ms: 0
+        # Add type info to Kafka message headers so consumer knows what class to deserialize into
+        spring.json.add.type.headers: true
+
+  # ─────────────────────────────────────────
+  # WEBSOCKET
+  # ─────────────────────────────────────────
+  # WebSocket config is done in Java config class, not here
+  # But we note the endpoint: ws://localhost:8080/ws
+
+# ─────────────────────────────────────────
+# ACTUATOR — Health & metrics endpoints
+# ─────────────────────────────────────────
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: always
+
+# ─────────────────────────────────────────
+# KAFKA TOPIC NAMES — Centralized config
+# ─────────────────────────────────────────
+# Using custom properties so we can reference them via @Value in Java
+notification:
+  kafka:
+    topics:
+      high: notifications.high
+      medium: notifications.medium
+      low: notifications.low
+      dlq: notifications.dlq
+
+# ─────────────────────────────────────────
+# LOGGING
+# ─────────────────────────────────────────
+logging:
+  level:
+    com.jhulan: DEBUG
+    org.apache.kafka: WARN   # Kafka's own logs are verbose — keep them quiet

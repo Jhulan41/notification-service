@@ -1,0 +1,86 @@
+server:
+  port: 8081  # Different port from the API service
+
+spring:
+  application:
+    name: notification-consumer
+
+  # Same DB as API service — both services share the notifications table
+  datasource:
+    url: jdbc:mysql://localhost:3306/notification_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true
+    username: notification_user
+    password: notification_pass
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQL8Dialect
+        format_sql: true
+
+  # ─────────────────────────────────────────
+  # KAFKA — Consumer configuration
+  # ─────────────────────────────────────────
+  kafka:
+    bootstrap-servers: localhost:9092
+
+    consumer:
+      # Consumer Group ID — CRITICAL KAFKA CONCEPT
+      # All consumers with the same group-id share the work.
+      # If you have 3 partitions and 3 consumers in same group → each gets 1 partition.
+      # If you add a 4th consumer → one consumer sits idle (can't exceed partition count).
+      group-id: notification-consumer-group
+
+      # auto-offset-reset: what to do when a consumer joins with no saved position
+      # "earliest" → read from the beginning of the topic (good for dev/testing)
+      # "latest" → only read new messages arriving after consumer starts (good for prod)
+      auto-offset-reset: earliest
+
+      # Deserializers — reverse of what the producer used
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+
+      properties:
+        # Trust ALL packages for deserialization — fine for dev, restrict in prod
+        spring.json.trusted.packages: "*"
+
+    # ─────────────────────────────────────────
+    # LISTENER — Controls how Spring calls your @KafkaListener methods
+    # ─────────────────────────────────────────
+    listener:
+      # MANUAL_IMMEDIATE: we commit the offset ourselves after successful processing
+      # This prevents message loss — if our code crashes before we commit,
+      # Kafka will re-deliver the message when we restart
+      ack-mode: MANUAL_IMMEDIATE
+
+      # concurrency=3 → Spring creates 3 consumer threads for each @KafkaListener
+      # Each thread can process one message at a time
+      concurrency: 3
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: always
+
+# Same topic names — keep in sync with API service
+notification:
+  kafka:
+    topics:
+      high: notifications.high
+      medium: notifications.medium
+      low: notifications.low
+      dlq: notifications.dlq
+    retry:
+      max-attempts: 3
+
+logging:
+  level:
+    com.jhulan: DEBUG
+    org.apache.kafka: WARN

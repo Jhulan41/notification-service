@@ -1,0 +1,34 @@
+# ─── Maven ───
+target/
+!.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+# ─── IDE ───
+.idea/
+*.iws
+*.iml
+*.ipr
+.vscode/
+*.class
+
+# ─── Spring Boot ───
+*.log
+*.jar
+*.war
+*.ear
+
+# ─── OS ───
+.DS_Store
+Thumbs.db
+
+# ─── Environment / Secrets ───
+# Never commit real credentials to Git
+*.env
+.env
+application-local.yml
+application-prod.yml
+
+# ─── Docker ───
+# docker-compose.override.yml can have local overrides — don't commit it
+docker-compose.override.yml

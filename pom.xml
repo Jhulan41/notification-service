@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0
+         https://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <!--
+        ROOT / PARENT POM
+        ==================
+        This is the parent POM for the entire project.
+        It defines shared versions and declares child modules.
+
+        WHY a parent POM?
+        - Centralized dependency version management
+        - Build all modules with a single `mvn clean install`
+        - Shared plugin configuration across modules
+    -->
+
+    <groupId>com.jhulan</groupId>
+    <artifactId>notification-service</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+    <packaging>pom</packaging>
+
+    <name>Notification Service - Parent</name>
+    <description>Real-Time Notification Service using Kafka, Spring Boot, MySQL</description>
+
+    <!-- Child modules — Maven will build these in order -->
+    <modules>
+        <module>notification-api</module>
+        <module>notification-consumer</module>
+    </modules>
+
+    <!--
+        Spring Boot Parent BOM (Bill of Materials)
+        This gives us Spring Boot's curated dependency versions.
+        We don't have to specify versions for Spring libraries manually.
+    -->
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.2.1</version>
+        <relativePath/>
+    </parent>
+
+    <properties>
+        <java.version>17</java.version>
+        <maven.compiler.source>17</maven.compiler.source>
+        <maven.compiler.target>17</maven.compiler.target>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+
+</project>

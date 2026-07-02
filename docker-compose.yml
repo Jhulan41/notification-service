@@ -1,0 +1,177 @@
+version: '3.8'
+
+# ═══════════════════════════════════════════════════════════════════
+#  NOTIFICATION SERVICE — Full Stack Docker Compose
+# ═══════════════════════════════════════════════════════════════════
+#
+#  Services defined here:
+#    1. zookeeper   — Kafka's coordination service (required by Kafka)
+#    2. kafka       — Message broker (the heart of this project)
+#    3. mysql       — Database for storing notification records
+#    4. notification-api      — Our REST API + Kafka Producer (port 8080)
+#    5. notification-consumer — Our Kafka Consumer (port 8081)
+#
+#  HOW KAFKA + ZOOKEEPER WORK TOGETHER (Interview question!)
+#  ─────────────────────────────────────────────────────────
+#  Zookeeper manages the Kafka cluster:
+#    - Tracks which brokers are alive
+#    - Stores topic metadata and configuration
+#    - Manages leader election for partitions
+#  Modern Kafka (2.8+) supports running WITHOUT Zookeeper (KRaft mode),
+#  but most production setups still use Zookeeper. We use it here
+#  because it's what you'll encounter in real jobs.
+#
+#  Start everything:  docker-compose up -d
+#  Stop everything:   docker-compose down
+#  See logs:          docker-compose logs -f kafka
+# ═══════════════════════════════════════════════════════════════════
+
+services:
+
+  # ─────────────────────────────────────────────────────────────────
+  # ZOOKEEPER — Kafka cluster coordinator
+  # ─────────────────────────────────────────────────────────────────
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+    networks:
+      - notification-network
+    healthcheck:
+      test: ["CMD", "bash", "-c", "echo ruok | nc localhost 2181"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ─────────────────────────────────────────────────────────────────
+  # KAFKA — Message Broker
+  # ─────────────────────────────────────────────────────────────────
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: kafka
+    depends_on:
+      zookeeper:
+        condition: service_healthy
+    ports:
+      - "9092:9092"    # External port — used by our Spring Boot apps
+      - "9101:9101"    # JMX port — for monitoring tools
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+
+      # ADVERTISED LISTENERS — tells clients how to connect to Kafka
+      # PLAINTEXT_HOST is what our Spring Boot apps use (localhost:9092)
+      # PLAINTEXT is for internal Docker network communication
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+
+      # Replication factor 1 — we only have 1 broker in dev
+      # In production you'd have 3+ brokers with replication factor 3
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+
+      # Auto-create topics — Spring will create our topics automatically
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'true'
+      KAFKA_NUM_PARTITIONS: 3      # 3 partitions per topic by default
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 1
+    networks:
+      - notification-network
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:9092"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+
+  # ─────────────────────────────────────────────────────────────────
+  # MYSQL — Relational Database
+  # ─────────────────────────────────────────────────────────────────
+  mysql:
+    image: mysql:8.0
+    container_name: mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: notification_db
+      MYSQL_USER: notification_user
+      MYSQL_PASSWORD: notification_pass
+    ports:
+      - "3306:3306"
+    volumes:
+      # Named volume — data persists even when container is stopped/removed
+      - mysql-data:/var/lib/mysql
+    networks:
+      - notification-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "notification_user", "-pnotification_pass"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # ─────────────────────────────────────────────────────────────────
+  # NOTIFICATION API SERVICE
+  # ─────────────────────────────────────────────────────────────────
+  notification-api:
+    build:
+      context: .
+      dockerfile: notification-api/Dockerfile
+    container_name: notification-api
+    ports:
+      - "8080:8080"
+    environment:
+      # Override application.yml values with Docker environment variables
+      # This is the 12-factor app pattern — config from environment
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/notification_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: notification_user
+      SPRING_DATASOURCE_PASSWORD: notification_pass
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092  # Internal Docker network address
+    depends_on:
+      kafka:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+    networks:
+      - notification-network
+    restart: on-failure
+
+  # ─────────────────────────────────────────────────────────────────
+  # NOTIFICATION CONSUMER SERVICE
+  # ─────────────────────────────────────────────────────────────────
+  notification-consumer:
+    build:
+      context: .
+      dockerfile: notification-consumer/Dockerfile
+    container_name: notification-consumer
+    ports:
+      - "8081:8081"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/notification_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: notification_user
+      SPRING_DATASOURCE_PASSWORD: notification_pass
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    depends_on:
+      kafka:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+    networks:
+      - notification-network
+    restart: on-failure
+
+# ─────────────────────────────────────────────────────────────────
+# NETWORKS — All services communicate over this network
+# ─────────────────────────────────────────────────────────────────
+networks:
+  notification-network:
+    driver: bridge
+
+# ─────────────────────────────────────────────────────────────────
+# VOLUMES — Persistent storage
+# ─────────────────────────────────────────────────────────────────
+volumes:
+  mysql-data:
+    driver: local
